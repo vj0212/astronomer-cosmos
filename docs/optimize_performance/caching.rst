@@ -19,6 +19,33 @@ Depending on the Cosmos version, it creates a cache for three types of data:
 It is possible to turn off any cache in Cosmos by exporting the environment variable ``AIRFLOW__COSMOS__ENABLE_CACHE=0``.
 Disabling individual types of cache in Cosmos is also possible, as explained below.
 
+.. _render-config-cache:
+
+Per-DAG cache settings
+~~~~~~~~~~~~~~~~~~~~~~
+
+By default, Cosmos derives a cache identifier from the DAG and task group IDs. To keep the same cache
+when renaming a DAG, pass a stable identifier in its :ref:`RenderConfig <render-config>`.
+You can also choose a local partial parse directory independently.
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    from cosmos import RenderConfig
+
+    render_config = RenderConfig(
+        cache_identifier="sales", cache_dir=Path("/var/tmp/sales_cache")
+    )
+
+This configuration uses the key ``cosmos_cache__sales`` for ``dbt ls`` and YAML selectors. The scheduler and
+local tasks use ``/var/tmp/sales_cache/target/`` for partial parsing. Without ``cache_dir``, Cosmos uses
+the global :ref:`cache_dir` followed by the identifier. Set only ``cache_dir`` to keep the default key.
+
+Choose a distinct identifier and directory for each independent DAG or task group to prevent collisions.
+Identifiers can contain letters, digits, underscores, dots and hyphens. Empty names, ``.`` and ``..`` are invalid.
+Neither option enables caching when ``AIRFLOW__COSMOS__ENABLE_CACHE=0`` is set.
+
 Caching the dbt ls output
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -104,7 +131,7 @@ As an example, the following clean-up DAG will delete any cache associated with 
 **Cache key**
 
 The Airflow variables that represent the dbt ls cache are prefixed by ``cosmos_cache``.
-When using ``DbtDag``, the keys use the DAG name. When using ``DbtTaskGroup``, they contain the ``TaskGroup`` and parent task groups and DAG.
+By default, ``DbtDag`` keys use the DAG name. For ``DbtTaskGroup``, they include the group, its parent groups and the DAG.
 
 Examples:
 

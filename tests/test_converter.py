@@ -10,7 +10,7 @@ from airflow.exceptions import ParamValidationError
 from airflow.models import DAG
 from packaging.version import Version
 
-from cosmos import DbtDag
+from cosmos import DbtDag, settings
 from cosmos.airflow.compatibility import EmptyOperator
 from cosmos.config import AIConfig, ExecutionConfig, ProfileConfig, ProjectConfig, RenderConfig
 from cosmos.constants import (
@@ -1162,6 +1162,42 @@ def test_converter_uses_cache_dir(
     assert task_args_cache_dir.parent.stem == "cosmos"
     assert task_args_cache_dir.stem == "test-id"
     assert task_args_cache_dir == dbt_graph_cache_dir
+
+
+@pytest.mark.parametrize(
+    "identifier,custom_dir,enabled",
+    [
+        ("sales.v2", False, True),
+        (None, True, True),
+        ("sales.v2", True, True),
+        ("sales.v2", True, False),
+    ],
+)
+def test_render_config_cache_overrides(tmp_path, monkeypatch, identifier, custom_dir, enabled):
+    monkeypatch.setattr(settings, "enable_cache", enabled)
+    directory = tmp_path / "local" if custom_dir else None
+    config = RenderConfig(cache_identifier=identifier, cache_dir=directory)
+    with (
+        DAG("orders", start_date=datetime(2024, 1, 1)) as dag,
+        patch("cosmos.converter.DbtGraph.load"),
+        patch("cosmos.converter.build_airflow_graph") as build_graph,
+    ):
+        converter = DbtToAirflowConverter(
+            dag=dag,
+            project_config=ProjectConfig(dbt_project_path=SAMPLE_DBT_PROJECT),
+            profile_config=sample_profile_config,
+            render_config=config,
+        )
+
+    graph = converter.dbt_graph
+    expected_id = identifier or "orders"
+    expected_dir = directory or settings.cache_dir / expected_id
+    assert graph.cache_key == (f"cosmos_cache__{expected_id}" if enabled else "")
+    assert graph.cache_dir == (expected_dir if enabled else None)
+    assert build_graph.call_args.kwargs["task_args"]["cache_dir"] == graph.cache_dir
+    assert graph.airflow_metadata["dag_id"] == "orders"
+    if not enabled:
+        assert not expected_dir.exists()
 
 
 @patch("cosmos.settings.enable_cache", False)

@@ -561,7 +561,7 @@ class DbtGraph:
         execution_config: ExecutionConfig = ExecutionConfig(),
         profile_config: ProfileConfig | None = None,
         cache_dir: Path | None = None,
-        cache_identifier: str = "",
+        cache_identifier: str | None = None,
         dbt_vars: dict[str, str] | None = None,
         airflow_metadata: dict[str, str] | None = None,
         operator_args: dict[str, Any] | None = None,
@@ -570,6 +570,12 @@ class DbtGraph:
         self.render_config = render_config
         self.profile_config = profile_config
         self.execution_config = execution_config
+        # Direct callers can still override either RenderConfig value independently.
+        if settings.enable_cache:
+            if cache_dir is None:
+                cache_dir = render_config.cache_dir
+            if cache_identifier is None:
+                cache_identifier = render_config.cache_identifier
         self.cache_dir = cache_dir
         self.airflow_metadata = airflow_metadata or {}
         if cache_identifier:

@@ -3250,6 +3250,18 @@ def test_get_dbt_yaml_selectors_cache_key_args_uses_airflow_vars_to_purge_dbt_ca
     assert graph.get_dbt_yaml_selectors_cache_key_args(impl_version) == [impl_version, key, value]
 
 
+def test_dbt_graph_cache_config_and_explicit_arguments(tmp_path):
+    project = ProjectConfig(dbt_project_path=tmp_path)
+    config = RenderConfig(cache_identifier="sales", cache_dir=tmp_path / "sales")
+    graph = DbtGraph(project=project, render_config=config)
+    assert graph.cache_key == "cosmos_cache__sales"
+    assert graph.cache_dir == tmp_path / "sales"
+
+    graph = DbtGraph(project=project, render_config=config, cache_identifier="legacy", cache_dir=tmp_path)
+    assert graph.cache_key == "cosmos_cache__legacy"
+    assert graph.cache_dir == tmp_path
+
+
 @patch("cosmos.dbt.graph.datetime")
 @patch("cosmos.dbt.graph.Variable.set")
 def test_save_dbt_ls_cache(mock_variable_set, mock_datetime, tmp_dbt_project_dir, monkeypatch):

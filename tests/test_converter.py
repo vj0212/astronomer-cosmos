@@ -1,5 +1,4 @@
 import logging
-import tempfile
 from contextlib import nullcontext as does_not_raise
 from datetime import datetime
 from pathlib import Path
@@ -1158,15 +1157,15 @@ def test_converter_uses_cache_dir(
     task_args_cache_dir = mock_build_airflow_graph.call_args[1]["task_args"]["cache_dir"]
     dbt_graph_cache_dir = mock_dbt_graph.call_args[1]["cache_dir"]
 
-    assert Path(tempfile.gettempdir()) in task_args_cache_dir.parents
-    assert task_args_cache_dir.parent.stem == "cosmos"
-    assert task_args_cache_dir.stem == "test-id"
+    assert mock_dbt_graph.call_args.kwargs["cache_identifier"] == "test-id"
+    assert task_args_cache_dir == settings.cache_dir / "test-id"
     assert task_args_cache_dir == dbt_graph_cache_dir
 
 
 @pytest.mark.parametrize(
     "identifier,custom_dir,enabled",
     [
+        (None, False, True),
         ("sales.v2", False, True),
         (None, True, True),
         ("sales.v2", True, True),
@@ -1174,30 +1173,57 @@ def test_converter_uses_cache_dir(
     ],
 )
 def test_render_config_cache_overrides(tmp_path, monkeypatch, identifier, custom_dir, enabled):
+    from cosmos import DbtTaskGroup
+
     monkeypatch.setattr(settings, "enable_cache", enabled)
     directory = tmp_path / "local" if custom_dir else None
     config = RenderConfig(cache_identifier=identifier, cache_dir=directory)
     with (
-        DAG("orders", start_date=datetime(2024, 1, 1)) as dag,
+        DAG("orders", start_date=datetime(2024, 1, 1)),
         patch("cosmos.converter.DbtGraph.load"),
         patch("cosmos.converter.build_airflow_graph") as build_graph,
     ):
-        converter = DbtToAirflowConverter(
-            dag=dag,
+        group = DbtTaskGroup(
+            group_id="daily",
             project_config=ProjectConfig(dbt_project_path=SAMPLE_DBT_PROJECT),
             profile_config=sample_profile_config,
             render_config=config,
         )
 
-    graph = converter.dbt_graph
-    expected_id = identifier or "orders"
+    graph = group.dbt_graph
+    expected_id = identifier or "orders__daily"
     expected_dir = directory or settings.cache_dir / expected_id
     assert graph.cache_key == (f"cosmos_cache__{expected_id}" if enabled else "")
     assert graph.cache_dir == (expected_dir if enabled else None)
     assert build_graph.call_args.kwargs["task_args"]["cache_dir"] == graph.cache_dir
     assert graph.airflow_metadata["dag_id"] == "orders"
+    assert graph.airflow_metadata["task_group_id"] == "daily"
     if not enabled:
         assert not expected_dir.exists()
+
+
+@patch("cosmos.settings.enable_cache", True)
+@patch("cosmos.converter.DbtGraph.load")
+def test_dags_with_same_cache_identifier_share_cache(mock_load, tmp_path):
+    def make_graph(dag_id, cache_dir=None):
+        return DbtDag(
+            dag_id=dag_id,
+            start_date=datetime(2024, 1, 1),
+            project_config=ProjectConfig(dbt_project_path=SAMPLE_DBT_PROJECT),
+            profile_config=sample_profile_config,
+            render_config=RenderConfig(cache_identifier="sales", cache_dir=cache_dir),
+        ).dbt_graph
+
+    daily = make_graph("daily")
+    weekly = make_graph("weekly")
+    assert daily.cache_key == weekly.cache_key == "cosmos_cache__sales"
+    assert daily.cache_dir == weekly.cache_dir == settings.cache_dir / "sales"
+    assert daily.airflow_metadata["dag_id"] == "daily"
+    assert weekly.airflow_metadata["dag_id"] == "weekly"
+
+    monthly = make_graph("monthly", tmp_path)
+    assert monthly.cache_key == daily.cache_key
+    assert monthly.cache_dir == tmp_path
 
 
 @patch("cosmos.settings.enable_cache", False)

@@ -24,9 +24,9 @@ Disabling individual types of cache in Cosmos is also possible, as explained bel
 Per-DAG cache settings
 ~~~~~~~~~~~~~~~~~~~~~~
 
-By default, Cosmos derives a cache identifier from the DAG and task group IDs. To keep the same cache
-when renaming a DAG, pass a stable identifier in its :ref:`RenderConfig <render-config>`.
-You can also choose a local partial parse directory independently.
+By default, Cosmos derives the cache identifier from the DAG ID and any task group IDs. It stores the
+local partial parse cache under the global :ref:`cache_dir` setting in a directory named after that identifier.
+You can override either value independently in :ref:`RenderConfig <render-config>`.
 
 .. code-block:: python
 
@@ -39,12 +39,16 @@ You can also choose a local partial parse directory independently.
     )
 
 This configuration uses the key ``cosmos_cache__sales`` for ``dbt ls`` and YAML selectors. The scheduler and
-local tasks use ``/var/tmp/sales_cache/target/`` for partial parsing. Without ``cache_dir``, Cosmos uses
-the global :ref:`cache_dir` followed by the identifier. Set only ``cache_dir`` to keep the default key.
+local tasks use ``/var/tmp/sales_cache/target/`` for partial parsing. Cosmos uses an explicit ``cache_dir`` as
+given, without appending the identifier.
 
-Choose a distinct identifier and directory for each independent DAG or task group to prevent collisions.
 Identifiers can contain letters, digits, underscores, dots and hyphens. Empty names, ``.`` and ``..`` are invalid.
 Neither option enables caching when ``AIRFLOW__COSMOS__ENABLE_CACHE=0`` is set.
+
+.. warning::
+    Two DAGs or task groups with the same ``cache_identifier`` share a cache entry. Either can replace the
+    other's cached results. Different ``cache_dir`` values separate only the local partial parse files.
+    For independent caches, use unique identifiers and leave ``cache_dir`` unset or choose distinct directories.
 
 Caching the dbt ls output
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -224,7 +228,7 @@ As an example, the following clean-up DAG will delete any cache associated with 
 **Cache key**
 
 The Airflow variables that represent the yaml selectors cache are prefixed by ``cosmos_cache``.
-When using ``DbtDag``, the keys use the DAG name. When using ``DbtTaskGroup``, they contain the ``TaskGroup`` and parent task groups and DAG.
+By default, ``DbtDag`` keys use the DAG name. For ``DbtTaskGroup``, they include the group, its parent groups and the DAG.
 
 Examples:
 
